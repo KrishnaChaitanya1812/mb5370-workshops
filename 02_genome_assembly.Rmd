@@ -1,6 +1,6 @@
 ---
 title: "Workshop 2: Genome Assembly"
-author: "Your Name"
+author: "Krishna Chaitanya Arugonda"
 date: "`r Sys.Date()`"
 output: html_document
 ---
@@ -19,17 +19,247 @@ Notes for [Workshop 2](https://mb5370.bioinformatics.guide/workshop2.html). Run 
 
 ## Redbean assembly
 
-Commands run in `redbean/`.
+Redbean (wtdbg2) was used to assemble the Vibrio genome from Oxford Nanopore sequencing reads at two different sequencing coverage levels. The objective was to investigate how sequencing coverage influences genome assembly length, fragmentation and contiguity.
+
+### Low-coverage assembly (6x)
+
+```{bash}
+cd ~/mb5370-workshops/redbean
+cat /pvol/data/amtp4/*_[012].fastq > amtp4.fastq
+ls -lh amtp4.fastq
+
+time wtdbg2 -x ont -g 5m -t 4 -i amtp4.fastq -fo amtp4
+
+time wtpoa-cns -t 4 -i amtp4.ctg.lay.gz -fo amtp4.ctg.fa
+
+assembly-stats amtp4.ctg.fa
+```
+
+The low-coverage assembly produced 129 contigs with a total assembly length of 3,816,926 bp and an N50 of 48,075 bp. The largest contig was 159,610 bp. The relatively high number of contigs and low N50 indicate that the assembly was highly fragmented. The total assembly length was also below the estimated genome size of 5 Mb, suggesting potentially incomplete genome recovery.
+
+### High-coverage assembly (20x)
+
+```{bash}
+cat /pvol/data/amtp4/*.fastq > amtp4_20x.fastq
+ls -lh amtp4_20x.fastq
+
+time wtdbg2 -x ont -g 5m -t 4 -i amtp4_20x.fastq -fo amtp4_20x
+
+time wtpoa-cns -t 4 -i amtp4_20x.ctg.lay.gz -fo amtp4_20x.ctg.fa
+
+assembly-stats amtp4_20x.ctg.fa
+```
+
+The high-coverage assembly produced 92 contigs with a total assembly length of 7,072,563 bp and an N50 of 1,764,934 bp. The largest contig was 3,344,005 bp.
+
+### Comparison of Redbean assemblies
+
+| Assembly metric | 6x coverage | 20x coverage |
+|---|---:|---:|
+| Total assembly length (bp) | 3,816,926 | 7,072,563 |
+| Number of contigs | 129 | 92 |
+| Average contig length (bp) | 29,588.57 | 76,875.68 |
+| Largest contig (bp) | 159,610 | 3,344,005 |
+| N50 (bp) | 48,075 | 1,764,934 |
+| N90 (bp) | 13,023 | 27,112 |
+| Ambiguous bases | 0 | 0 |
+| Gaps | 0 | 0 |
+| Consensus generation time (s) | 52.984 | 172.911 |
+
+Increasing sequencing coverage improved assembly contiguity, with a 28.7% reduction in the number of contigs and an approximately 36.7-fold increase in N50. However, the total assembly length at higher coverage exceeded the estimated genome size. This may indicate redundant sequences or assembly artefacts. Therefore, additional quality assessment is necessary before determining which assembly is more accurate.
 
 ## Flye assembly
 
-Commands run in `flye_genome/`.
+Flye was used as an alternative long-read genome assembler to compare its performance with Redbean at different sequencing coverage levels. Symbolic links were created to access the existing sequencing datasets without duplicating large files.
+
+```{bash}
+cd ~/mb5370-workshops/flye_genome
+
+ln -s ../redbean/amtp4.fastq .
+ln -s ../redbean/amtp4_20x.fastq .
+
+ls -lh
+```
+
+### Low-coverage assembly (6x)
+
+The following SLURM script was created and saved as `run_flye_small.sh`.
+
+```{bash}
+#!/bin/bash
+#SBATCH --time=60
+#SBATCH --cpus-per-task=4 --mem=10gb
+
+echo "Starting flye in $(pwd) at $(date)"
+
+flye --nano-raw amtp4.fastq --out-dir amtp4 --genome-size 5m --threads 4
+
+echo "Finished flye in $(pwd) at $(date)"
+```
+
+The assembly job was submitted using SLURM.
+
+```{bash}
+sbatch run_flye_small.sh
+squeue -u "$USER"
+```
+
+Assembly statistics were obtained using:
+
+```{bash}
+assembly-stats amtp4/assembly.fasta
+```
+
+Flye produced 78 contigs with a total assembly length of 5,188,076 bp and an N50 of 118,597 bp. The largest contig was 384,483 bp. Compared with Redbean at the same sequencing coverage, Flye produced fewer contigs and a higher N50, indicating improved assembly contiguity.
+
+### High-coverage assembly (20x)
+
+The following SLURM script was created and saved as `run_flye_large.sh`.
+
+```{bash}
+#!/bin/bash
+#SBATCH --time=360
+#SBATCH --cpus-per-task=4 --mem=10gb
+
+echo "Starting flye in $(pwd) at $(date)"
+
+flye --nano-raw amtp4_20x.fastq --out-dir amtp4_20x --genome-size 5m --threads 4
+
+echo "Finished flye in $(pwd) at $(date)"
+```
+
+```{bash}
+sbatch run_flye_large.sh
+squeue -u "$USER"
+tail -n 20 amtp4_20x/flye.log
+```
+
+The high-coverage assembly was submitted as a background job using SLURM. Job progress was monitored using the squeue command and the Flye log file.
+
+```{bash}
+assembly-stats amtp4_20x/assembly.fasta
+```
+
+The high-coverage Flye assembly produced 54 contigs with a total assembly length of 7,482,724 bp and an N50 of 1,775,265 bp. The largest contig was 3,378,256 bp. Compared with the low-coverage Flye assembly, increasing sequencing coverage reduced genome fragmentation and substantially improved assembly contiguity. However, the total assembly length exceeded the estimated genome size, suggesting possible sequence redundancy or assembly artefacts that require further investigation.
+
+### Comparison of genome assemblies
+
+| Assembly metric | Redbean 6x | Redbean 20x | Flye 6x | Flye 20x |
+|---|---:|---:|---:|---:|
+| Total length (bp) | 3816926 | 7072563 | 5188076 | 7482724 |
+| Number of contigs | 129 | 92 | 78 | 54 |
+| Average contig length (bp) | 29588.57 | 76875.68 | 66513.79 | 138568.96 |
+| Largest contig (bp) | 159610 | 3344005 | 384483 | 3378256 |
+| N50 (bp) | 48075 | 1764934 | 118597 | 1775265 |
+| N90 (bp) | 13023 | 27112 | 31251 | 44111 |
+| Smallest contig (bp) | 2697 | 4477 | 2777 | 4044 |
+| Ambiguous bases | 0 | 0 | 0 | 0 |
+| Gaps | 0 | 0 | 0 | 0 |
+
+Both assemblers demonstrated improved contiguity with increasing sequencing coverage. Flye produced fewer contigs and higher N50 values than Redbean at both coverage levels. The high-coverage Flye assembly achieved the highest N50 and lowest number of contigs among the four assemblies. However, both high-coverage assemblies exceeded the estimated genome size, highlighting the limitations of using contiguity metrics alone to assess genome assembly quality. Further evaluation using Bandage and QUAST is required to investigate assembly structure and accuracy.
 
 ## Assembly graphs with Bandage
+### Flye assembly at 6x coverage
+
+![Flye assembly graph at 6x coverage](flye_genome/Flye_6x_graph.png)
+
+### Flye assembly at 20x coverage
+
+![Flye assembly graph at 20x coverage](flye_genome/Flye_20x_graph.png)
+
+### Comparison of assembly graphs
+
+| Metric | Flye 6x | Flye 20x |
+|---|---:|---:|
+| Number of nodes | 82 | 67 |
+| Number of edges | 15 | 10 |
+| Total graph length (bp) | 5199811 | 7724177 |
+
+The assembly graphs generated using Bandage demonstrated differences in genome assembly structure between the two sequencing coverage levels. The 6× assembly contained 82 nodes and 15 edges, with numerous disconnected fragments, whereas the 20× assembly contained 67 nodes and 10 edges and displayed two prominent circular structures. These observations, together with the higher N50 and reduced number of contigs, suggest that increased sequencing coverage improved assembly contiguity. However, the circular structures alone do not confirm the presence of complete chromosomes or plasmids. Further assessment using QUAST is necessary to evaluate assembly accuracy and identify potential assembly errors.
 
 ## Assembly quality with QUAST
 
-Commands run in `quast/`.
+### Identification of the largest contigs
+
+```{bash}
+cd ~/mb5370-workshops/quast
+
+bioawk -c fastx '{print $name, length($seq)}' ../redbean/amtp4_20x.ctg.fa | sort -n -k2
+
+bioawk -c fastx '{print $name, length($seq)}' ../flye_genome/amtp4_20x/assembly.fasta | sort -n -k2 | tail -n 2
+```
+
+### Extraction of Redbean contigs
+
+```{bash}
+mkdir -p redbean_asm flye_asm
+
+bioawk -c fastx '$name=="ctg1" || $name=="ctg2" {print ">"$name"\n"$seq}' ../redbean/amtp4_20x.ctg.fa > redbean_asm/redbean_20x.fasta
+
+assembly-stats redbean_asm/redbean_20x.fasta
+```
+
+### Extraction of Flye contigs
+
+```{bash}
+bioawk -c fastx '$name=="contig_16" || $name=="contig_3" {print ">"$name"\n"$seq}' ../flye_genome/amtp4_20x/assembly.fasta > flye_asm/flye_20x.fasta
+
+assembly-stats flye_asm/flye_20x.fasta
+```
+
+### Comparison of extracted assemblies
+
+| Metric | Redbean 20x | Flye 20x |
+|---|---:|---:|
+| Number of contigs | 2 | 2 |
+| Total length (bp) | 5108939 | 5153521 |
+| Largest contig (bp) | 3344005 | 3378256 |
+| Smallest contig (bp) | 1764934 | 1775265 |
+| N50 (bp) | 3344005 | 3378256 |
+
+The two largest contigs from each high-coverage assembly were identified and extracted using bioawk. The extracted Redbean and Flye assemblies had total lengths of approximately 5.11 Mb and 5.15 Mb, respectively. Flye produced slightly longer contigs than Redbean. However, greater contig length does not necessarily indicate higher assembly accuracy. Further assessment using QUAST is required to evaluate assembly quality.
+
+### Reference-based assembly quality assessment
+
+```{bash}
+ln -s ../flye_genome/amtp4_20x.fastq .
+
+ln -s /pvol/data/amtp4/reference/vibrio .
+
+quast -o quast_vibrio redbean_asm/redbean_20x.fasta flye_asm/flye_20x.fasta -L -t 4 --circos --glimmer -r vibrio/vibrio.fna --features vibrio/vibrio.gff --nanopore amtp4_20x.fastq
+```
+
+QUAST was used to evaluate the quality of the Redbean and Flye high-coverage assemblies against a reference Vibrio genome. Symbolic links were created to access the original Nanopore sequencing reads and reference genome without duplicating the files. This reference-based assessment allows assembly contiguity, completeness and accuracy to be compared beyond basic statistics such as N50 and contig length.
+
+
+### Comparison of assembly quality using QUAST
+
+| Metric | Redbean 20x | Flye 20x |
+|---|---:|---:|
+| Genome fraction (%) | 99.566 | 99.942 |
+| Duplication ratio | 0.992 | 0.997 |
+| Complete genomic features | 6448 | 6466 |
+| Largest alignment (bp) | 1762978 | 2870041 |
+| NGA50 (bp) | 1704116 | 2870041 |
+| LGA50 | 2 | 1 |
+| Mapped reads (%) | 78.49 | 79.56 |
+| Average coverage depth | 23 | 23 |
+| Misassemblies | 1 | 2 |
+| Mismatches per 100 kbp | 140.11 | 61.07 |
+| Indels per 100 kbp | 729.96 | 218.36 |
+| Number of contigs | 2 | 2 |
+| Predicted genes | 4209 | 4478 |
+
+The QUAST analysis demonstrated that both extracted assemblies covered more than 99% of the reference Vibrio genome. However, Flye achieved a higher genome fraction (99.942%), higher NGA50 and fewer mismatches and indels per 100 kbp than Redbean. These results suggest that Flye produced an assembly with greater contiguity and sequence agreement with the reference genome. Although Flye contained two misassemblies compared with one in Redbean, it performed better across most of the evaluated metrics. Overall, Flye appears to be the more suitable assembler for this dataset, although structural inconsistencies require further investigation.
+
+
+### Circos visualisation of genome assemblies
+
+```{r, echo=FALSE, out.width="100%", fig.cap="Circos plot comparing the Redbean and Flye high-coverage assemblies against the Vibrio reference genome."}
+knitr::include_graphics("quast/quast_vibrio/circos/circos.png")
+```
+
+The Circos plot illustrates the alignment of the extracted Redbean and Flye high-coverage assemblies against the reference Vibrio genome. The two assembly tracks demonstrate extensive coverage of the reference genome, consistent with the genome fractions exceeding 99% in the QUAST analysis. The assembly tracks also display mismatch rates, while the inner tracks represent gene density and sequencing read coverage. Flye demonstrated better overall sequence agreement with the reference genome, with fewer mismatches and indels per 100 kbp than Redbean. However, the presence of misassemblies in both assemblies highlights the need to consider structural accuracy alongside genome completeness and contiguity.
 
 ## Mystery repeat region (optional)
 
